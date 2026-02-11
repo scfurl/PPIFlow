@@ -179,8 +179,13 @@ class FlowModule(LightningModule):
                 binder_motif_mask=batch["binder_motif_mask"],
             )
 
-            write_aatype = batch["aatype"] * (
-                1 - batch["pos_fixed_mask"] + batch["binder_motif_mask"]
+            fix_sequence_mask = batch.get("fix_sequence_mask")
+            if fix_sequence_mask is None:
+                fix_sequence_mask = (
+                    1 - batch["pos_fixed_mask"] + batch["binder_motif_mask"]
+                ).clamp(min=0, max=1)
+            write_aatype = (batch["aatype"] * fix_sequence_mask).clamp(
+                min=0, max=20
             )
             samples = atom37_traj[-1].numpy()
 
@@ -191,7 +196,7 @@ class FlowModule(LightningModule):
                 b_factors = (
                     batch["hotspot_mask"][i]
                     + 2 * batch["diffuse_mask"][i]
-                    + 2 * batch["binder_motif_mask"][i]
+                    + 4 * batch["binder_motif_mask"][i]
                 )
                 final_pos = samples[i]
                 res_idx = batch.get("original_res_idx")

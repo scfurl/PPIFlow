@@ -84,15 +84,18 @@ class AntibodyTestDataset(Dataset):
             processed_feats, normalize_positions=True
         )
 
-        framework_mask = (
-            1 - processed_feats["cdr_mask"]
-        ) * processed_feats[
-            "chain_groups"
-        ]  # ab framework
+        if "framework_mask" in processed_feats:
+            framework_mask = processed_feats["framework_mask"]
+        else:
+            framework_mask = (
+                1 - processed_feats["cdr_mask"]
+            ) * processed_feats[
+                "chain_groups"
+            ]  # ab framework
         processed_feats["chain_group_index"] = processed_feats[
             "chain_groups"
         ]
-        framework_mask = torch.tensor(framework_mask, dtype=int)
+        framework_mask = torch.as_tensor(framework_mask, dtype=torch.int)
         processed_feats["framework_mask"] = framework_mask
 
         # leave out non-tensor data
@@ -186,8 +189,20 @@ class AntibodyTestDataset(Dataset):
 
     def setup_antibody_mask(self, feats):
         """
-        target chain set as diffuse_mask=0, binder chain set as diffuse_mask=1
+        Build a binary diffusion mask (1=diffuse, 0=fixed).
+        Prefer explicit residue-level masks when available.
         """
+        if "fix_structure_mask" in feats:
+            fix_structure_mask = feats["fix_structure_mask"]
+            fix_structure_mask = torch.as_tensor(
+                fix_structure_mask, dtype=torch.int
+            )
+            return (1 - fix_structure_mask).clamp(min=0, max=1).int()
+
+        if "cdr_mask" in feats:
+            cdr_mask = torch.as_tensor(feats["cdr_mask"], dtype=torch.int)
+            return cdr_mask.clamp(min=0, max=1).int()
+
         target_chain_id = 0
         diffuse_index = torch.nonzero(
             feats["chain_group_idx"] != target_chain_id
@@ -248,7 +263,8 @@ class AntibodyTestDataset(Dataset):
         chain_idx = feats["chain_idx"]
         chain_group_idx = feats["chain_group_idx"]
         aatype = aatype * (1 - cdr_mask) + 20 * cdr_mask
-        pos_fixed_mask = cdr_mask + framework_mask  # 0: fixed, 1: no fixed
+        # For round1 nanobody/antibody generation only CDR residues should move.
+        pos_fixed_mask = cdr_mask.clamp(min=0, max=1)  # 0: fixed, 1: no fixed
         diffuse_mask = pos_fixed_mask
 
         output_feats = {
@@ -332,12 +348,15 @@ class AntibodyPartialDataset(Dataset):
             processed_feats, normalize_positions=True
         )
 
-        framework_mask = (
-            1 - processed_feats["cdr_mask"]
-        ) * processed_feats[
-            "chain_groups"
-        ]  # ab framework
-        framework_mask = torch.tensor(framework_mask, dtype=int)
+        if "framework_mask" in processed_feats:
+            framework_mask = processed_feats["framework_mask"]
+        else:
+            framework_mask = (
+                1 - processed_feats["cdr_mask"]
+            ) * processed_feats[
+                "chain_groups"
+            ]  # ab framework
+        framework_mask = torch.as_tensor(framework_mask, dtype=torch.int)
         processed_feats["framework_mask"] = framework_mask
         processed_feats["chain_group_index"] = processed_feats[
             "chain_groups"
@@ -441,8 +460,20 @@ class AntibodyPartialDataset(Dataset):
 
     def setup_antibody_mask(self, feats):
         """
-        target chain set as diffuse_mask=0, binder chain set as diffuse_mask=1
+        Build a binary diffusion mask (1=diffuse, 0=fixed).
+        Prefer explicit residue-level masks when available.
         """
+        if "fix_structure_mask" in feats:
+            fix_structure_mask = feats["fix_structure_mask"]
+            fix_structure_mask = torch.as_tensor(
+                fix_structure_mask, dtype=torch.int
+            )
+            return (1 - fix_structure_mask).clamp(min=0, max=1).int()
+
+        if "cdr_mask" in feats:
+            cdr_mask = torch.as_tensor(feats["cdr_mask"], dtype=torch.int)
+            return cdr_mask.clamp(min=0, max=1).int()
+
         target_chain_id = 0
         diffuse_index = torch.nonzero(
             feats["chain_group_idx"] != target_chain_id

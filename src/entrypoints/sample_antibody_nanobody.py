@@ -364,6 +364,14 @@ def process_file(
     antigen_len = total_len - antibody_len
 
     cdr_mask = np.array(antibody_mask + [0] * antigen_len, dtype=np.int8)
+    framework_mask = np.array(
+        [1 - x for x in antibody_mask] + [0] * antigen_len,
+        dtype=np.int8,
+    )
+    fix_structure_mask = np.array(
+        [1 - x for x in antibody_mask] + [1] * antigen_len,
+        dtype=np.int8,
+    )
 
     # Extract features from merged structure
     parser = PDB.PDBParser(QUIET=True)
@@ -437,6 +445,8 @@ def process_file(
         ),
     )
     complex_feats["cdr_mask"] = cdr_mask
+    complex_feats["framework_mask"] = framework_mask
+    complex_feats["fix_structure_mask"] = fix_structure_mask
     print(f"complex_feats: {complex_feats.keys()}")
     du.write_pkl(processed_path, complex_feats)
 
@@ -453,6 +463,14 @@ def preprocess_csv_and_pkl(args, output_dir: str) -> str:
     csv_path = os.path.join(output_dir, f"{args.name}_input.csv")
 
     antigen_chains = parse_chain_list(args.antigen_chain)
+    binder_chains = {args.heavy_chain}
+    if args.light_chain:
+        binder_chains.add(args.light_chain)
+    overlap = sorted(set(antigen_chains).intersection(binder_chains))
+    assert (
+        not overlap
+    ), f"Framework and antigen chains must be distinct; overlapping chain ids: {','.join(overlap)}"
+
     hotspots_spec = resolve_hotspots_input(
         args.specified_hotspots, hotspots_file=args.hotspots_file
     )

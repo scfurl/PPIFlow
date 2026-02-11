@@ -475,10 +475,13 @@ class SeqDesignStep(ExternalCommandStep):
                 if cand.exists():
                     return cand
             # AntiBMPNN/MPNN may append metadata to filenames, e.g. stem|model|N-0.0|T-0.5.fa
-            for suffix in [".fa", ".fasta", ".fa.gz", ".fasta.gz"]:
-                matches = sorted(base.glob(f"{stem}|*{suffix}"))
-                if matches:
-                    return matches[0]
+            suffixes = (".fa", ".fasta", ".fa.gz", ".fasta.gz")
+            matches = sorted(
+                p for p in base.glob("*")
+                if p.is_file() and p.name.startswith(stem) and p.name.endswith(suffixes)
+            )
+            if matches:
+                return matches[0]
         return None
 
     def build_items(self, ctx: StepContext) -> list[WorkItem]:
@@ -1288,10 +1291,13 @@ class FlowPackerStep(ExternalCommandStep):
             cand = seq_dir / f"{stem}{suffix}"
             if cand.exists():
                 return cand
-        for suffix in [".fa", ".fasta", ".fa.gz", ".fasta.gz"]:
-            matches = sorted(seq_dir.glob(f"{stem}|*{suffix}"))
-            if matches:
-                return matches[0]
+        suffixes = (".fa", ".fasta", ".fa.gz", ".fasta.gz")
+        matches = sorted(
+            p for p in seq_dir.glob("*")
+            if p.is_file() and p.name.startswith(stem) and p.name.endswith(suffixes)
+        )
+        if matches:
+            return matches[0]
         return None
 
     def _write_seq_csv(self, fasta_path: Path, csv_path: Path, link_name: str) -> int:

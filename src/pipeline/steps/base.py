@@ -940,6 +940,16 @@ class Step:
         allow_failures = bool((ctx.input_data.get("options") or {}).get("continue_on_item_error"))
         wait_started: float | None = None
 
+        # Leader-mode steps can be left with a persistent failed marker from a prior run.
+        # If retry_failed is enabled, clear only failed leader rows so this run can re-acquire leadership.
+        if getattr(wq, "retry_failed", False):
+            try:
+                leader_status = wq.leader_status()
+                if leader_status and str(leader_status.get("status") or "") == "failed":
+                    wq.reset_leader_for_retry()
+            except Exception:
+                pass
+
         # Loop until we become leader or see completion.
         while True:
             leader_status = wq.leader_status()

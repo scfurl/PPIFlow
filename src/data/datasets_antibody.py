@@ -499,7 +499,8 @@ class AntibodyPartialDataset(Dataset):
         chain_idx = feats["chain_idx"]
         chain_group_idx = feats["chain_group_idx"]
         fix_structure_mask = feats["fix_structure_mask"]
-        fix_sequence_mask = feats["fix_structure_mask"] + framework_mask
+        # Ensure binary mask; overlap between fixed and framework can yield 2s.
+        fix_sequence_mask = (feats["fix_structure_mask"] + framework_mask).clamp(max=1)
         # print("="*30)
         # print(f"fix_structure_mask: {fix_structure_mask}")
         # print(f"fix_sequence_mask: {fix_sequence_mask}")

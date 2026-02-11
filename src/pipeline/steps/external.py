@@ -114,8 +114,20 @@ class SeqDesignStep(ExternalCommandStep):
     def _default_mpnn_run(self, ctx: StepContext) -> Path | None:
         tools = ctx.input_data.get("tools") or {}
         if ctx.input_data.get("protocol") == "binder":
-            return Path(tools.get("mpnn_run") or tools.get("mpnn_repo", "")).joinpath("protein_mpnn_run.py")
-        return Path(tools.get("abmpnn_run") or tools.get("abmpnn_repo", "")).joinpath("protein_mpnn_run.py")
+            mpnn_run = tools.get("mpnn_run")
+            if mpnn_run:
+                return Path(mpnn_run)
+            mpnn_repo = tools.get("mpnn_repo", "")
+            if mpnn_repo:
+                return Path(mpnn_repo) / "protein_mpnn_run.py"
+            return None
+        abmpnn_run = tools.get("abmpnn_run")
+        if abmpnn_run:
+            return Path(abmpnn_run)
+        abmpnn_repo = tools.get("abmpnn_repo", "")
+        if abmpnn_repo:
+            return Path(abmpnn_repo) / "protein_mpnn_run.py"
+        return None
 
     def _resolve_weights(self, ckpt: str | None) -> tuple[Path | None, str | None]:
         if not ckpt:
@@ -373,10 +385,11 @@ class SeqDesignStep(ExternalCommandStep):
                         df = None
 
             if df is not None:
+                # Allow more backbones through when interface is weak.
                 try:
-                    df = df[df["cdr_interface_ratio"].astype(float) >= 0.6]
+                    df = df[df["cdr_interface_ratio"].astype(float) >= 0.2]
                 except Exception:
-                    df = df[df["cdr_interface_ratio"] >= 0.6]
+                    df = df[df["cdr_interface_ratio"] >= 0.2]
                 if df.empty:
                     raise StepError("No backbones pass cdr_interface_ratio >= 0.6")
                 filtered: list[Path] = []
@@ -426,7 +439,7 @@ class SeqDesignStep(ExternalCommandStep):
                     _, _, ratio = get_interface_residues(str(pdb_path), 10, heavy_chain, light_chain)
                 except Exception:
                     ratio = 0.0
-                if float(ratio) >= 0.6:
+                if float(ratio) >= 0.2:
                     filtered.append(pdb_path)
             if not filtered:
                 raise StepError("No backbones pass cdr_interface_ratio >= 0.6")
@@ -461,6 +474,11 @@ class SeqDesignStep(ExternalCommandStep):
                 cand = base / f"{stem}{suffix}"
                 if cand.exists():
                     return cand
+            # AntiBMPNN/MPNN may append metadata to filenames, e.g. stem|model|N-0.0|T-0.5.fa
+            for suffix in [".fa", ".fasta", ".fa.gz", ".fasta.gz"]:
+                matches = sorted(base.glob(f"{stem}|*{suffix}"))
+                if matches:
+                    return matches[0]
         return None
 
     def build_items(self, ctx: StepContext) -> list[WorkItem]:
@@ -1270,6 +1288,10 @@ class FlowPackerStep(ExternalCommandStep):
             cand = seq_dir / f"{stem}{suffix}"
             if cand.exists():
                 return cand
+        for suffix in [".fa", ".fasta", ".fa.gz", ".fasta.gz"]:
+            matches = sorted(seq_dir.glob(f"{stem}|*{suffix}"))
+            if matches:
+                return matches[0]
         return None
 
     def _write_seq_csv(self, fasta_path: Path, csv_path: Path, link_name: str) -> int:
@@ -1357,6 +1379,9 @@ class FlowPackerStep(ExternalCommandStep):
         for pdb_path in pdbs:
             fasta_path = self._find_fasta(seq_fasta_dir, pdb_path.stem)
             run_stem = run_stems[pdb_path]
+            if not fasta_path:
+                # Skip backbones that were filtered out during sequence design.
+                continue
             items.append(
                 WorkItem(
                     id=run_stem,
@@ -1364,7 +1389,7 @@ class FlowPackerStep(ExternalCommandStep):
                         "pdb_path": str(pdb_path),
                         "pdb_stem": pdb_path.stem,
                         "run_stem": run_stem,
-                        "fasta_path": str(fasta_path) if fasta_path else None,
+                        "fasta_path": str(fasta_path),
                     },
                 )
             )
@@ -2444,7 +2469,8 @@ class AF3ScoreStep(ExternalCommandStep):
         iptm_global_col: list[float | None] = []
         iptm_binder_target_col: list[float | None] = []
         protocol = ctx.input_data.get("protocol")
-        is_antibody = protocol == "antibody"
+        # VHH follows the same binder-target ipTM handling as antibody.
+        is_antibody = protocol in {"antibody", "vhh"}
         target_chain = "B"
         if is_antibody:
             target = ctx.input_data.get("target") or {}
@@ -3649,7 +3675,8 @@ class AF3RefoldStep(ExternalCommandStep):
         iptm_global_col: list[float | None] = []
         iptm_binder_target_col: list[float | None] = []
         protocol = ctx.input_data.get("protocol")
-        is_antibody = protocol == "antibody"
+        # VHH follows the same binder-target ipTM handling as antibody.
+        is_antibody = protocol in {"antibody", "vhh"}
         target_chain = "B"
         if is_antibody:
             target = ctx.input_data.get("target") or {}

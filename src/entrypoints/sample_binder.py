@@ -23,6 +23,20 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+import torch.serialization
+from omegaconf import DictConfig, ListConfig, OmegaConf
+from omegaconf.base import Container, ContainerMetadata, Node
+
+# Add all omegaconf types to safe globals for PyTorch 2.6
+torch.serialization.add_safe_globals([
+    DictConfig,
+    ListConfig,
+    OmegaConf,
+    Container,
+    ContainerMetadata,
+    Node
+])
+
 from experiments.inference_binder import Experiment
 from preprocessing.get_interface_util import (
     get_residue_pairs_within_distance,

@@ -57,6 +57,7 @@ def adding_aatype(csv_path, before_pdb_dir, pdb_output_dir, binder_chain="A"):
         "Y": "TYR",
         "V": "VAL",
     }
+    canonical_aas = set(one_to_three.keys())
 
     import pandas as pd
 
@@ -65,19 +66,24 @@ def adding_aatype(csv_path, before_pdb_dir, pdb_output_dir, binder_chain="A"):
 
     existing_pdbs = set(os.path.basename(p) for p in glob.glob(f"{before_pdb_dir}/*.pdb"))
     count = 0
+    repaired_len_mismatch = 0
+    skipped_len_mismatch = 0
+    skipped_missing_pdb = 0
     for _, row in tqdm(df.iterrows(), total=len(df)):
         pdb_name = row["link_name"]
         if pdb_name not in existing_pdbs:
+            skipped_missing_pdb += 1
             continue
 
         full_pdb_path = os.path.join(before_pdb_dir, pdb_name)
         if not os.path.exists(full_pdb_path):
+            skipped_missing_pdb += 1
             continue
 
         with open(full_pdb_path, "r") as f:
             pdb_lines = f.readlines()
 
-        sequence = row["seq"]
+        sequence = str(row["seq"]).strip().upper()
         res_indices = []
         last_resi = None
         for line in pdb_lines:
@@ -88,7 +94,16 @@ def adding_aatype(csv_path, before_pdb_dir, pdb_output_dir, binder_chain="A"):
                     last_resi = resi
 
         if len(res_indices) != len(sequence):
-            continue
+            # Some designed sequences contain non-canonical placeholders (e.g. X)
+            # for unresolved residues. If removing those restores length parity
+            # with binder residues, keep the repaired sequence.
+            repaired = "".join(aa for aa in sequence if aa in canonical_aas)
+            if len(res_indices) == len(repaired):
+                sequence = repaired
+                repaired_len_mismatch += 1
+            else:
+                skipped_len_mismatch += 1
+                continue
 
         resi_to_resname = {
             resi: one_to_three.get(aa, "UNK")
@@ -113,7 +128,13 @@ def adding_aatype(csv_path, before_pdb_dir, pdb_output_dir, binder_chain="A"):
 
         count += 1
 
-    print(f"Wrote {count} sequence-tagged PDBs to {pdb_output_dir}")
+    print(
+        "Wrote "
+        f"{count} sequence-tagged PDBs to {pdb_output_dir} "
+        f"(repaired_len_mismatch={repaired_len_mismatch}, "
+        f"skipped_len_mismatch={skipped_len_mismatch}, "
+        f"skipped_missing_pdb={skipped_missing_pdb})"
+    )
 
 
 class Sampler(object):
@@ -130,7 +151,7 @@ class Sampler(object):
         self.config.exp_name = ts
         self.ckpt = f"{ts}"
 
-        ckpt_dict = torch.load(self.config.ckpt)
+        ckpt_dict = torch.load(self.config.ckpt, weights_only=False)
         train_cfg = ckpt_dict["config"]
         self.log_folder_name, self.log_dir, self.ckpt_dir = set_log(train_cfg)
         self.model = CNF(

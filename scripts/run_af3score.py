@@ -500,6 +500,9 @@ def main() -> None:
             cmd.extend(["--db_dir", str(Path(args.db_dir).resolve())])
         elif os.environ.get("AF3_DB_DIR"):
             cmd.extend(["--db_dir", os.environ["AF3_DB_DIR"]])
+        else:
+            # Use /tmp as dummy db_dir when not provided (databases not needed when run_data_pipeline=False)
+            cmd.extend(["--db_dir", "/fh/fast/furlan_s/user/sfurlan/software/PPIFlow-Pipeline/tmp"])
         start = time.time()
         status = "OK"
         try:
